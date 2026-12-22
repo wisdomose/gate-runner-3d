@@ -1,11 +1,6 @@
-# Gradle & Android
-.gradle/
+.godot/
 build/
-app/build/
-app/.cxx/
-local.properties
-*.iml
-.idea/
-.DS_Store
+dist/
 *.apk
 *.aab
+.DS_Store

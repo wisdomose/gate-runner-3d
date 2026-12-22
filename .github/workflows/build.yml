@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Godot 4 Android APK
 
 on:
   push:
@@ -23,19 +23,48 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+      - name: Install Godot 4.3 & Export Templates
+        run: |
+          GODOT_VER="4.3-stable"
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_linux.x86_64.zip" -O godot.zip
+          unzip -q godot.zip
+          chmod +x Godot_v${GODOT_VER}_linux.x86_64
+          sudo mv Godot_v${GODOT_VER}_linux.x86_64 /usr/local/bin/godot
 
-      - name: Build Debug APK
-        run: gradle assembleDebug
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_export_templates.tpz" -O templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          unzip -q templates.tpz -d /tmp/templates
+          mv /tmp/templates/templates/* ~/.local/share/godot/export_templates/4.3.stable/
+
+      - name: Configure Android SDK & Keystore for Godot
+        run: |
+          mkdir -p ~/.config/godot build
+          cat <<EOF > ~/.config/godot/editor_settings-4.3.tres
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/debug_keystore = "${GITHUB_WORKSPACE}/android_keys/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+          # Bump versionCode per CI run so APK updates cleanly in-place
+          RUN_CODE=$((10 + GITHUB_RUN_NUMBER))
+          sed -i "s|version/code=.*|version/code=${RUN_CODE}|g" export_presets.cfg
+          sed -i "s|keystore/debug=.*|keystore/debug=\"${GITHUB_WORKSPACE}/android_keys/debug.keystore\"|g" export_presets.cfg
+
+      - name: Export Android Debug APK
+        run: |
+          godot --headless --import --quit || true
+          godot --headless --export-debug "Android" build/app-debug.apk
+          ls -lh build/app-debug.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: gate-runner-3d-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: build/app-debug.apk
           retention-days: 3
 
       - name: Publish direct APK to latest release
@@ -43,9 +72,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest app/build/outputs/apk/debug/app-debug.apk --clobber
+            gh release upload latest build/app-debug.apk --clobber
           else
-            gh release create latest app/build/outputs/apk/debug/app-debug.apk \
+            gh release create latest build/app-debug.apk \
               --title "Gate Runner 3D (Latest Build)" \
-              --notes "Auto-built APK from the latest push to main."
+              --notes "Auto-built Godot 4.3 APK from the latest push to main."
           fi
