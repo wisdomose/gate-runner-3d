@@ -27,6 +27,8 @@ void Game::reset() {
     bulletDamage = 4.0f;
     distance = 0.0f;
     time = 0.0f;
+    screenShake = 0.0f;
+    muzzleFlash = 0.0f;
     score = 0;
     wave = 1;
     gameOver = false;
@@ -226,6 +228,7 @@ void Game::fireSquadBullets() {
     int streams = std::min(squadCount, 12);
     float dmgScale = static_cast<float>(squadCount) / static_cast<float>(std::max(1, streams));
 
+    muzzleFlash = 1.0f;
     for (int i = 0; i < streams; ++i) {
         Vec2 off = squadOffset(i);
         Bullet b;
@@ -241,6 +244,8 @@ void Game::fireSquadBullets() {
 void Game::update(float dt) {
     dt = std::min(dt, 0.05f);
     time += dt;
+    screenShake = std::max(0.0f, screenShake - dt * 3.8f);
+    muzzleFlash = std::max(0.0f, muzzleFlash - dt * 14.0f);
 
     // Update particles even on game over
     for (auto& p : particles) {
@@ -305,6 +310,7 @@ void Game::update(float dt) {
                 applyGateEffect(g.op, g.value);
                 Vec4 burstCol = g.isGood ? Vec4{0.2f, 0.75f, 1.0f, 1.0f} : Vec4{1.0f, 0.25f, 0.25f, 1.0f};
                 spawnBurst(playerX, 1.0f, 0.0f, burstCol, 14);
+                screenShake = std::max(screenShake, g.isGood ? 0.22f : 0.45f);
             }
         }
     }
@@ -328,6 +334,7 @@ void Game::update(float dt) {
                     score += 25;
                     applyGateEffect(br.rewardOp, br.rewardValue);
                     spawnBurst(br.x, 0.8f, br.z, {1.0f, 0.75f, 0.2f, 1.0f}, 16);
+                    screenShake = std::max(screenShake, 0.35f);
                     break;
                 }
             }
@@ -362,6 +369,7 @@ void Game::update(float dt) {
                     e.alive = false;
                     score += e.isBoss ? 150 : 10;
                     spawnBurst(e.x, 0.8f, e.z, {1.0f, 0.28f, 0.28f, 1.0f}, e.isBoss ? 26 : 9);
+                    if (e.isBoss) screenShake = std::max(screenShake, 0.65f);
                     break;
                 }
             }
@@ -375,6 +383,7 @@ void Game::update(float dt) {
                 int loss = e.isBoss ? std::max(5, squadCount / 2) : 1;
                 squadCount = std::max(0, squadCount - loss);
                 spawnBurst(e.x, 0.7f, 0.0f, {0.2f, 0.65f, 1.0f, 1.0f}, 10);
+                screenShake = std::max(screenShake, e.isBoss ? 0.75f : 0.30f);
                 if (squadCount <= 0) {
                     gameOver = true;
                 }

@@ -94,6 +94,8 @@ public:
     float bulletDamage = 4.0f;
     float distance = 0.0f;
     float time = 0.0f;
+    float screenShake = 0.0f;
+    float muzzleFlash = 0.0f;
     int score = 0;
     int wave = 1;
     bool gameOver = false;
