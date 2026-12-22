@@ -64,7 +64,7 @@ static bool initDisplay(Engine* e) {
     eglQuerySurface(e->display, e->surface, EGL_WIDTH, &e->width);
     eglQuerySurface(e->display, e->surface, EGL_HEIGHT, &e->height);
 
-    if (!e->renderer.init()) {
+    if (!e->renderer.init(e->app->activity->assetManager)) {
         LOGE("Renderer init failed");
         return false;
     }

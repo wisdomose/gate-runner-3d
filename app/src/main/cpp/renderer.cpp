@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "glb_loader.h"
 
 #include <algorithm>
 #include <android/log.h>
@@ -386,6 +387,67 @@ void main() {
 }
 )";
 
+const char* FS_BLUR = R"(#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+uniform float uThreshold;
+out vec4 fragColor;
+
+vec3 sampleBright(vec2 uv) {
+    vec3 c = texture(uTex, uv).rgb;
+    if (uThreshold > 0.0) {
+        float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float m = smoothstep(uThreshold, uThreshold + 0.25, lum);
+        return c * m;
+    }
+    return c;
+}
+
+void main() {
+    float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+    vec3 res = sampleBright(vUv) * w[0];
+    for (int i = 1; i < 5; ++i) {
+        vec2 off = uDir * float(i);
+        res += sampleBright(vUv + off) * w[i];
+        res += sampleBright(vUv - off) * w[i];
+    }
+    fragColor = vec4(res, 1.0);
+}
+)";
+
+const char* FS_COMPOSITE = R"(#version 300 es
+precision mediump float;
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+out vec4 fragColor;
+
+vec3 acesToneMap(vec3 x) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main() {
+    vec3 scene = texture(uScene, vUv).rgb;
+    vec3 bloom = texture(uBloom, vUv).rgb;
+    vec3 col = scene + bloom * 0.65;
+    col = acesToneMap(col * 1.12);
+
+    // Subtle cinematic vignette
+    vec2 centered = vUv * 2.0 - 1.0;
+    float vig = 1.0 - dot(centered, centered) * 0.18;
+    col *= clamp(vig, 0.65, 1.0);
+
+    fragColor = vec4(col, 1.0);
+}
+)";
+
 // 5x7 bitmap font
 const uint8_t* glyph5x7(char c) {
     static const uint8_t EMPTY[7] = {0,0,0,0,0,0,0};
@@ -415,6 +477,7 @@ const uint8_t* glyph5x7(char c) {
     static const uint8_t CH_M[7]  = {0x11,0x1B,0x15,0x15,0x11,0x11,0x11};
     static const uint8_t CH_O[7]  = {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E};
     static const uint8_t CH_P[7]  = {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10};
+    static const uint8_t CH_Q[7]  = {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D};
     static const uint8_t CH_R[7]  = {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11};
     static const uint8_t CH_S[7]  = {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E};
     static const uint8_t CH_T[7]  = {0x1F,0x04,0x04,0x04,0x04,0x04,0x04};
@@ -439,6 +502,7 @@ const uint8_t* glyph5x7(char c) {
         case 'M': return CH_M;
         case 'O': return CH_O;
         case 'P': return CH_P;
+        case 'Q': return CH_Q;
         case 'R': return CH_R;
         case 'S': return CH_S;
         case 'T': return CH_T;
@@ -526,26 +590,105 @@ void Renderer::setupInstancedMesh(MeshGPU& mesh, const std::vector<float>& verts
     glBindVertexArray(0);
 }
 
-bool Renderer::init() {
-    progSky_    = linkProgram(VS_SKY, FS_SKY);
-    progTrack_  = linkProgram(VS_TRACK, FS_TRACK);
-    prog3D_     = linkProgram(VS_3D, FS_3D);
-    progGate_   = linkProgram(VS_GATE, FS_GATE);
-    progShadow_ = linkProgram(VS_SHADOW, FS_SHADOW);
-    prog2D_     = linkProgram(VS_2D, FS_2D);
+bool Renderer::loadAssetMesh(AAssetManager* mgr, const char* assetPath, MeshGPU& outMesh, bool rotateXNeg90) {
+    if (!mgr) return false;
+    AAsset* asset = AAssetManager_open(mgr, assetPath, AASSET_MODE_BUFFER);
+    if (!asset) {
+        LOGE("Failed to open asset: %s", assetPath);
+        return false;
+    }
+    size_t len = static_cast<size_t>(AAsset_getLength(asset));
+    std::vector<uint8_t> buf(len);
+    AAsset_read(asset, buf.data(), len);
+    AAsset_close(asset);
 
-    if (!progSky_ || !progTrack_ || !prog3D_ || !progGate_ || !progShadow_ || !prog2D_) {
+    std::vector<float> verts;
+    if (!loadGlbTriangles(buf.data(), buf.size(), verts, rotateXNeg90)) {
+        LOGE("Failed to parse GLB: %s", assetPath);
+        return false;
+    }
+    setupInstancedMesh(outMesh, verts);
+    return true;
+}
+
+void Renderer::destroyPostFbos() {
+    if (fboScene_) glDeleteFramebuffers(1, &fboScene_);
+    if (texScene_) glDeleteTextures(1, &texScene_);
+    if (rboDepth_) glDeleteRenderbuffers(1, &rboDepth_);
+    if (fboBloom_[0]) glDeleteFramebuffers(2, fboBloom_);
+    if (texBloom_[0]) glDeleteTextures(2, texBloom_);
+    fboScene_ = texScene_ = rboDepth_ = 0;
+    fboBloom_[0] = fboBloom_[1] = texBloom_[0] = texBloom_[1] = 0;
+}
+
+void Renderer::createPostFbos(int w, int h) {
+    destroyPostFbos();
+    bloomW_ = std::max(1, w / 4);
+    bloomH_ = std::max(1, h / 4);
+
+    // Scene color + depth FBO
+    glGenFramebuffers(1, &fboScene_);
+    glBindFramebuffer(GL_FRAMEBUFFER, fboScene_);
+
+    glGenTextures(1, &texScene_);
+    glBindTexture(GL_TEXTURE_2D, texScene_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texScene_, 0);
+
+    glGenRenderbuffers(1, &rboDepth_);
+    glBindRenderbuffer(GL_RENDERBUFFER, rboDepth_);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rboDepth_);
+
+    // Ping-pong bloom FBOs
+    glGenFramebuffers(2, fboBloom_);
+    glGenTextures(2, texBloom_);
+    for (int i = 0; i < 2; ++i) {
+        glBindFramebuffer(GL_FRAMEBUFFER, fboBloom_[i]);
+        glBindTexture(GL_TEXTURE_2D, texBloom_[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, bloomW_, bloomH_, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texBloom_[i], 0);
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+bool Renderer::init(AAssetManager* assetManager) {
+    progSky_       = linkProgram(VS_SKY, FS_SKY);
+    progTrack_     = linkProgram(VS_TRACK, FS_TRACK);
+    prog3D_        = linkProgram(VS_3D, FS_3D);
+    progGate_      = linkProgram(VS_GATE, FS_GATE);
+    progShadow_    = linkProgram(VS_SHADOW, FS_SHADOW);
+    progBlur_      = linkProgram(VS_SKY, FS_BLUR);
+    progComposite_ = linkProgram(VS_SKY, FS_COMPOSITE);
+    prog2D_        = linkProgram(VS_2D, FS_2D);
+
+    if (!progSky_ || !progTrack_ || !prog3D_ || !progGate_ || !progShadow_ ||
+        !progBlur_ || !progComposite_ || !prog2D_) {
         return false;
     }
 
-    loc3DViewProj_    = glGetUniformLocation(prog3D_, "uViewProj");
-    loc3DEyePos_      = glGetUniformLocation(prog3D_, "uEyePos");
-    locTrackViewProj_ = glGetUniformLocation(progTrack_, "uViewProj");
-    locTrackEyePos_   = glGetUniformLocation(progTrack_, "uEyePos");
-    locTrackDist_     = glGetUniformLocation(progTrack_, "uDist");
-    locGateViewProj_  = glGetUniformLocation(progGate_, "uViewProj");
-    locGateTime_      = glGetUniformLocation(progGate_, "uTime");
-    locShadowViewProj_= glGetUniformLocation(progShadow_, "uViewProj");
+    loc3DViewProj_     = glGetUniformLocation(prog3D_, "uViewProj");
+    loc3DEyePos_       = glGetUniformLocation(prog3D_, "uEyePos");
+    locTrackViewProj_  = glGetUniformLocation(progTrack_, "uViewProj");
+    locTrackEyePos_    = glGetUniformLocation(progTrack_, "uEyePos");
+    locTrackDist_      = glGetUniformLocation(progTrack_, "uDist");
+    locGateViewProj_   = glGetUniformLocation(progGate_, "uViewProj");
+    locGateTime_       = glGetUniformLocation(progGate_, "uTime");
+    locShadowViewProj_ = glGetUniformLocation(progShadow_, "uViewProj");
+    locBlurTex_        = glGetUniformLocation(progBlur_, "uTex");
+    locBlurDir_        = glGetUniformLocation(progBlur_, "uDir");
+    locBlurThreshold_  = glGetUniformLocation(progBlur_, "uThreshold");
+    locCompScene_      = glGetUniformLocation(progComposite_, "uScene");
+    locCompBloom_      = glGetUniformLocation(progComposite_, "uBloom");
 
     glGenBuffers(1, &vboInstances_);
     glBindBuffer(GL_ARRAY_BUFFER, vboInstances_);
@@ -555,6 +698,9 @@ bool Renderer::init() {
     setupInstancedMesh(meshSphere_, buildSphereMesh());
     setupInstancedMesh(meshCylinder_, buildCylinderMesh());
     setupInstancedMesh(meshShadow_, buildShadowDiscMesh());
+
+    hasTrooperMesh_ = loadAssetMesh(assetManager, "models/cesium_man.glb", meshTrooper_, true);
+    hasEnemyMesh_   = loadAssetMesh(assetManager, "models/damaged_helmet.glb", meshEnemy_, false);
 
     glGenVertexArrays(1, &vaoFullscreen_);
 
@@ -611,6 +757,9 @@ void Renderer::shutdown() {
     delMesh(meshSphere_);
     delMesh(meshCylinder_);
     delMesh(meshShadow_);
+    delMesh(meshTrooper_);
+    delMesh(meshEnemy_);
+    destroyPostFbos();
 
     if (vaoFullscreen_) glDeleteVertexArrays(1, &vaoFullscreen_);
     if (vboTrack_) glDeleteBuffers(1, &vboTrack_);
@@ -624,16 +773,20 @@ void Renderer::shutdown() {
     if (prog3D_) glDeleteProgram(prog3D_);
     if (progGate_) glDeleteProgram(progGate_);
     if (progShadow_) glDeleteProgram(progShadow_);
+    if (progBlur_) glDeleteProgram(progBlur_);
+    if (progComposite_) glDeleteProgram(progComposite_);
     if (prog2D_) glDeleteProgram(prog2D_);
 
     vaoFullscreen_ = vaoTrack_ = vboTrack_ = vao2D_ = vboQuad_ = vboInstances_ = 0;
-    progSky_ = progTrack_ = prog3D_ = progGate_ = progShadow_ = prog2D_ = 0;
+    progSky_ = progTrack_ = prog3D_ = progGate_ = progShadow_ = progBlur_ = progComposite_ = prog2D_ = 0;
+    hasTrooperMesh_ = hasEnemyMesh_ = false;
 }
 
 void Renderer::resize(int width, int height) {
     width_ = std::max(1, width);
     height_ = std::max(1, height);
     glViewport(0, 0, width_, height_);
+    createPostFbos(width_, height_);
 }
 
 void Renderer::addInst(std::vector<InstanceData>& list,
@@ -701,10 +854,15 @@ void Renderer::render(const Game& game) {
     boxes_.clear();
     spheres_.clear();
     cylinders_.clear();
+    troopers_.clear();
+    enemies_.clear();
     gates_.clear();
     shadows_.clear();
     hudQuads_.clear();
 
+    // Render 3D scene into offscreen FBO for bloom + ACES post-processing
+    glBindFramebuffer(GL_FRAMEBUFFER, fboScene_);
+    glViewport(0, 0, width_, height_);
     glClear(GL_DEPTH_BUFFER_BIT);
 
     // 0. Sky dome gradient
@@ -775,29 +933,21 @@ void Renderer::render(const Game& game) {
         float legSwing = std::sin(phase) * 0.10f;
 
         // Soft contact shadow
-        addInst(shadows_, ux, 0.02f, uz, 0.78f, 1.0f, 0.78f, 0, 0, 0, 0.55f);
+        addInst(shadows_, ux, 0.02f, uz, 0.82f, 1.0f, 0.82f, 0, 0, 0, 0.58f);
 
-        // Armored legs
-        addInst(cylinders_, ux - 0.10f, 0.22f, uz + legSwing, 0.12f, 0.42f, 0.12f, 0.12f, 0.22f, 0.35f, 1.0f, 0.6f, 0.0f);
-        addInst(cylinders_, ux + 0.10f, 0.22f, uz - legSwing, 0.12f, 0.42f, 0.12f, 0.12f, 0.22f, 0.35f, 1.0f, 0.6f, 0.0f);
-
-        // Tactical chestplate
-        addInst(boxes_, ux, 0.58f + bob, uz, 0.38f, 0.44f, 0.26f, 0.16f, 0.62f, 0.98f, 1.0f, 0.75f, 0.0f);
-        // Glowing chest core
-        addInst(spheres_, ux, 0.62f + bob, uz - 0.13f, 0.12f, 0.12f, 0.08f, 0.45f, 0.95f, 1.0f, 1.0f, 0.1f, 0.95f);
-
-        // Shoulder pauldrons
-        addInst(spheres_, ux - 0.23f, 0.72f + bob, uz, 0.18f, 0.16f, 0.18f, 0.82f, 0.88f, 0.96f, 1.0f, 0.85f, 0.0f);
-        addInst(spheres_, ux + 0.23f, 0.72f + bob, uz, 0.18f, 0.16f, 0.18f, 0.82f, 0.88f, 0.96f, 1.0f, 0.85f, 0.0f);
-
-        // Smooth helmet + glowing cyan visor
-        addInst(spheres_, ux, 0.97f + bob, uz, 0.30f, 0.30f, 0.30f, 0.88f, 0.92f, 0.98f, 1.0f, 0.85f, 0.0f);
-        addInst(boxes_, ux, 0.98f + bob, uz - 0.12f, 0.24f, 0.08f, 0.10f, 0.20f, 0.95f, 1.0f, 1.0f, 0.2f, 0.95f);
-
+        if (hasTrooperMesh_) {
+            addInst(troopers_, ux, 0.58f + bob, uz, 1.15f, 1.15f, 1.15f,
+                    0.22f, 0.68f, 1.0f, 1.0f, 0.78f, 0.0f);
+        } else {
+            addInst(cylinders_, ux - 0.10f, 0.22f, uz + legSwing, 0.12f, 0.42f, 0.12f, 0.12f, 0.22f, 0.35f, 1.0f, 0.6f, 0.0f);
+            addInst(cylinders_, ux + 0.10f, 0.22f, uz - legSwing, 0.12f, 0.42f, 0.12f, 0.12f, 0.22f, 0.35f, 1.0f, 0.6f, 0.0f);
+            addInst(boxes_, ux, 0.58f + bob, uz, 0.38f, 0.44f, 0.26f, 0.16f, 0.62f, 0.98f, 1.0f, 0.75f, 0.0f);
+            addInst(spheres_, ux, 0.97f + bob, uz, 0.30f, 0.30f, 0.30f, 0.88f, 0.92f, 0.98f, 1.0f, 0.85f, 0.0f);
+        }
         // Plasma rifle + muzzle flash
         addInst(boxes_, ux + 0.24f, 0.58f + bob, uz - 0.26f, 0.09f, 0.11f, 0.48f, 0.18f, 0.22f, 0.28f, 1.0f, 0.9f, 0.0f);
         if (game.muzzleFlash > 0.2f && i < 12) {
-            float fs = 0.20f * game.muzzleFlash;
+            float fs = 0.24f * game.muzzleFlash;
             addInst(spheres_, ux + 0.24f, 0.58f + bob, uz - 0.55f, fs, fs, fs * 1.4f, 1.0f, 0.92f, 0.40f, 1.0f, 0.0f, 1.0f);
         }
     }
@@ -818,17 +968,18 @@ void Renderer::render(const Game& game) {
         float b = flash > 0.0f ? 1.0f : (e.isBoss ? 0.36f : 0.22f);
 
         float bob = std::abs(std::sin(game.time * 8.5f + e.x)) * 0.10f * sc;
-        addInst(shadows_, e.x, 0.02f, e.z, 0.95f * sc, 1.0f, 0.95f * sc, 0, 0, 0, 0.60f);
+        addInst(shadows_, e.x, 0.02f, e.z, 1.05f * sc, 1.0f, 1.05f * sc, 0, 0, 0, 0.62f);
 
-        // Dark armored chassis + spiked shoulders + glowing red visor/core
-        addInst(boxes_, e.x, 0.56f * sc + bob, e.z, 0.54f * sc, 0.68f * sc, 0.38f * sc, r, g, b, 1.0f, 0.75f, flash * 0.6f);
-        addInst(spheres_, e.x - 0.32f * sc, 0.82f * sc + bob, e.z, 0.26f * sc, 0.26f * sc, 0.26f * sc, 0.20f, 0.16f, 0.22f, 1.0f, 0.9f, 0.0f);
-        addInst(spheres_, e.x + 0.32f * sc, 0.82f * sc + bob, e.z, 0.26f * sc, 0.26f * sc, 0.26f * sc, 0.20f, 0.16f, 0.22f, 1.0f, 0.9f, 0.0f);
-        addInst(spheres_, e.x, 1.12f * sc + bob, e.z, 0.38f * sc, 0.36f * sc, 0.38f * sc, 0.16f, 0.15f, 0.20f, 1.0f, 0.85f, 0.0f);
-        // Glowing visor
-        addInst(boxes_, e.x, 1.13f * sc + bob, e.z + 0.16f * sc, 0.30f * sc, 0.09f * sc, 0.10f * sc, 1.0f, 0.18f, 0.15f, 1.0f, 0.0f, 1.0f);
-        // Glowing chest reactor
-        addInst(spheres_, e.x, 0.60f * sc + bob, e.z + 0.18f * sc, 0.18f * sc, 0.18f * sc, 0.10f * sc, 1.0f, 0.35f, 0.15f, 1.0f, 0.0f, 1.0f);
+        if (hasEnemyMesh_) {
+            addInst(enemies_, e.x, 0.72f * sc + bob, e.z, 1.15f * sc, 1.15f * sc, 1.15f * sc,
+                    r, g, b, 1.0f, 0.92f, flash * 0.65f);
+            // Glowing hover thrusters / core
+            addInst(spheres_, e.x, 0.22f * sc + bob, e.z, 0.24f * sc, 0.14f * sc, 0.24f * sc,
+                    1.0f, 0.28f, 0.18f, 1.0f, 0.0f, 1.0f);
+        } else {
+            addInst(boxes_, e.x, 0.56f * sc + bob, e.z, 0.54f * sc, 0.68f * sc, 0.38f * sc, r, g, b, 1.0f, 0.75f, flash * 0.6f);
+            addInst(spheres_, e.x, 1.12f * sc + bob, e.z, 0.38f * sc, 0.36f * sc, 0.38f * sc, 0.16f, 0.15f, 0.20f, 1.0f, 0.85f, 0.0f);
+        }
 
         if (e.isBoss || e.hp < e.maxHp) {
             float ratio = std::max(0.0f, e.hp / e.maxHp);
@@ -899,6 +1050,8 @@ void Renderer::render(const Game& game) {
     flushMesh(meshBox_, boxes_);
     flushMesh(meshSphere_, spheres_);
     flushMesh(meshCylinder_, cylinders_);
+    if (hasTrooperMesh_) flushMesh(meshTrooper_, troopers_);
+    if (hasEnemyMesh_) flushMesh(meshEnemy_, enemies_);
 
     // Flush holographic gates
     glEnable(GL_BLEND);
@@ -909,6 +1062,42 @@ void Renderer::render(const Game& game) {
     glUniform1f(locGateTime_, game.time);
     flushMesh(meshBox_, gates_);
     glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+
+    // Post-processing: Bloom (horizontal bright-extract + vertical blur) -> ACES Composite
+    glDisable(GL_DEPTH_TEST);
+    glBindVertexArray(vaoFullscreen_);
+
+    // Pass 1: bright extract + horizontal blur
+    glBindFramebuffer(GL_FRAMEBUFFER, fboBloom_[0]);
+    glViewport(0, 0, bloomW_, bloomH_);
+    glUseProgram(progBlur_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texScene_);
+    glUniform1i(locBlurTex_, 0);
+    glUniform2f(locBlurDir_, 1.5f / static_cast<float>(bloomW_), 0.0f);
+    glUniform1f(locBlurThreshold_, 0.62f);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // Pass 2: vertical blur
+    glBindFramebuffer(GL_FRAMEBUFFER, fboBloom_[1]);
+    glBindTexture(GL_TEXTURE_2D, texBloom_[0]);
+    glUniform2f(locBlurDir_, 0.0f, 1.5f / static_cast<float>(bloomH_));
+    glUniform1f(locBlurThreshold_, 0.0f);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // Pass 3: ACES Filmic Composite + Bloom + Vignette to screen
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
+    glUseProgram(progComposite_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texScene_);
+    glUniform1i(locCompScene_, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, texBloom_[1]);
+    glUniform1i(locCompBloom_, 1);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glEnable(GL_DEPTH_TEST);
 
     // 8. Sleek Glass 2D HUD
     float pw = 0.0115f;

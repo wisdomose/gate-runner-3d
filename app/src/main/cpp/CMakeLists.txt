@@ -18,6 +18,7 @@ set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u ANativeActivity_o
 add_library(gaterunner3d SHARED
     main.cpp
     game.cpp
+    glb_loader.cpp
     renderer.cpp
 )
 

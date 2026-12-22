@@ -3,6 +3,7 @@
 #include "game.h"
 #include "math3d.h"
 #include <GLES3/gl3.h>
+#include <android/asset_manager.h>
 #include <string>
 #include <vector>
 
@@ -22,7 +23,7 @@ struct MeshGPU {
 
 class Renderer {
 public:
-    bool init();
+    bool init(AAssetManager* assetManager);
     void shutdown();
     void resize(int width, int height);
     void render(const Game& game);
@@ -37,6 +38,8 @@ private:
     GLuint prog3D_ = 0;
     GLuint progGate_ = 0;
     GLuint progShadow_ = 0;
+    GLuint progBlur_ = 0;
+    GLuint progComposite_ = 0;
     GLuint prog2D_ = 0;
 
     // Uniforms
@@ -48,12 +51,30 @@ private:
     GLint locGateViewProj_ = -1;
     GLint locGateTime_ = -1;
     GLint locShadowViewProj_ = -1;
+    GLint locBlurTex_ = -1;
+    GLint locBlurDir_ = -1;
+    GLint locBlurThreshold_ = -1;
+    GLint locCompScene_ = -1;
+    GLint locCompBloom_ = -1;
+
+    // Post-processing FBOs (Scene + Ping-Pong Bloom)
+    GLuint fboScene_ = 0;
+    GLuint texScene_ = 0;
+    GLuint rboDepth_ = 0;
+    GLuint fboBloom_[2] = {0, 0};
+    GLuint texBloom_[2] = {0, 0};
+    int bloomW_ = 1;
+    int bloomH_ = 1;
 
     // Meshes
     MeshGPU meshBox_;
     MeshGPU meshSphere_;
     MeshGPU meshCylinder_;
     MeshGPU meshShadow_;
+    MeshGPU meshTrooper_;
+    MeshGPU meshEnemy_;
+    bool hasTrooperMesh_ = false;
+    bool hasEnemyMesh_ = false;
     GLuint vaoFullscreen_ = 0;
     GLuint vaoTrack_ = 0;
     GLuint vboTrack_ = 0;
@@ -67,6 +88,8 @@ private:
     std::vector<InstanceData> boxes_;
     std::vector<InstanceData> spheres_;
     std::vector<InstanceData> cylinders_;
+    std::vector<InstanceData> troopers_;
+    std::vector<InstanceData> enemies_;
     std::vector<InstanceData> gates_;
     std::vector<InstanceData> shadows_;
     std::vector<InstanceData> hudQuads_;
@@ -74,6 +97,9 @@ private:
     GLuint compileShader(GLenum type, const char* src);
     GLuint linkProgram(const char* vsSrc, const char* fsSrc);
     void setupInstancedMesh(MeshGPU& mesh, const std::vector<float>& verts);
+    bool loadAssetMesh(AAssetManager* mgr, const char* assetPath, MeshGPU& outMesh, bool rotateXNeg90);
+    void createPostFbos(int w, int h);
+    void destroyPostFbos();
 
     void addInst(std::vector<InstanceData>& list,
                  float px, float py, float pz,
