@@ -64,6 +64,9 @@ var mesh_cyl_barrel: CylinderMesh
 var mesh_bullet: CapsuleMesh
 var mesh_particle: SphereMesh
 
+var soldier_scene: PackedScene
+var enemy_scene: PackedScene
+
 # HUD labels
 var lbl_squad: Label
 var lbl_score: Label
@@ -78,6 +81,8 @@ func _ready() -> void:
 
 func _init_materials_and_meshes() -> void:
 	holo_shader = load("res://shaders/holo_gate.gdshader")
+	soldier_scene = load("res://assets/models/Soldier.glb")
+	enemy_scene = load("res://assets/models/RobotExpressive.glb")
 
 	mat_armor_blue = _make_pbr(Color(0.12, 0.56, 0.98), 0.72, 0.25)
 	mat_armor_white = _make_pbr(Color(0.86, 0.90, 0.96), 0.80, 0.22)
@@ -321,35 +326,40 @@ func _squad_offset(idx: int) -> Vector2:
 	var theta := float(idx) * 2.39996323
 	return Vector2(cos(theta) * r, sin(theta) * r * 0.85)
 
+func _play_loop_anim(node: Node, preferred: String) -> void:
+	var ap := node.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if not ap:
+		return
+	var anim_name := preferred
+	if not ap.has_animation(anim_name):
+		var list := ap.get_animation_list()
+		if list.is_empty():
+			return
+		anim_name = list[0]
+	var anim := ap.get_animation(anim_name)
+	if anim:
+		anim.loop_mode = Animation.LOOP_LINEAR
+	ap.play(anim_name)
+	ap.seek(randf_range(0.0, anim.length if anim else 0.5), true)
+
 func _create_trooper_node() -> Node3D:
 	var n := Node3D.new()
-	var body := MeshInstance3D.new()
-	body.mesh = mesh_capsule_body
-	body.material_override = mat_armor_blue
-	body.position = Vector3(0, 0.45, 0)
-	n.add_child(body)
-
-	var head := MeshInstance3D.new()
-	head.mesh = mesh_sphere_head
-	head.material_override = mat_armor_white
-	head.position = Vector3(0, 0.96, 0)
-	n.add_child(head)
-
-	var visor := MeshInstance3D.new()
-	visor.mesh = mesh_box_visor
-	visor.material_override = mat_visor_cyan
-	visor.position = Vector3(0, 0.97, -0.13)
-	n.add_child(visor)
-
-	var rifle := MeshInstance3D.new()
-	rifle.mesh = mesh_box_rifle
-	rifle.material_override = mat_gun_metal
-	rifle.position = Vector3(0.24, 0.56, -0.24)
-	n.add_child(rifle)
+	if soldier_scene:
+		var model := soldier_scene.instantiate() as Node3D
+		model.scale = Vector3.ONE * 0.72
+		model.rotation_degrees.y = 180.0
+		n.add_child(model)
+		_play_loop_anim(model, "Run")
+	else:
+		var body := MeshInstance3D.new()
+		body.mesh = mesh_capsule_body
+		body.material_override = mat_armor_blue
+		body.position = Vector3(0, 0.45, 0)
+		n.add_child(body)
 	return n
 
 func _sync_squad_visuals() -> void:
-	var target_vis := mini(squad_count, 50)
+	var target_vis := mini(squad_count, 25)
 	while squad_nodes.size() < target_vis:
 		var n := _create_trooper_node()
 		world_root.add_child(n)
@@ -449,23 +459,17 @@ func _spawn_enemy_wave() -> void:
 		root.position = Vector3(ex, 0, ez)
 		root.scale = Vector3.ONE * sc
 
-		var body := MeshInstance3D.new()
-		body.mesh = mesh_capsule_body
-		body.material_override = mat_boss_purple if is_boss else mat_enemy_red
-		body.position = Vector3(0, 0.5, 0)
-		root.add_child(body)
-
-		var head := MeshInstance3D.new()
-		head.mesh = mesh_sphere_head
-		head.material_override = mat_gun_metal
-		head.position = Vector3(0, 1.0, 0)
-		root.add_child(head)
-
-		var visor := MeshInstance3D.new()
-		visor.mesh = mesh_box_visor
-		visor.material_override = mat_enemy_visor
-		visor.position = Vector3(0, 1.01, 0.13)
-		root.add_child(visor)
+		if enemy_scene:
+			var model := enemy_scene.instantiate() as Node3D
+			model.scale = Vector3.ONE * 0.34
+			root.add_child(model)
+			_play_loop_anim(model, "Running")
+		else:
+			var body := MeshInstance3D.new()
+			body.mesh = mesh_capsule_body
+			body.material_override = mat_boss_purple if is_boss else mat_enemy_red
+			body.position = Vector3(0, 0.5, 0)
+			root.add_child(body)
 
 		world_root.add_child(root)
 		var max_hp := (85.0 + wave * 45.0) if is_boss else (8.0 + wave * 3.5)
@@ -602,11 +606,10 @@ func _process(delta: float) -> void:
 	camera.position = Vector3(player_x * 0.36 + sx, 7.6 + sy, 9.5)
 	camera.look_at(Vector3(player_x * 0.20, 0.9, -11.5), Vector3.UP)
 
-	# Animate squad troopers
+	# Position squad soldiers (skeletal Run animation handles bobbing)
 	for i in range(squad_nodes.size()):
 		var off := _squad_offset(i)
-		var bob := absf(sin(elapsed * 11.0 + i * 0.85)) * 0.11
-		squad_nodes[i].position = Vector3(player_x + off.x, bob, off.y)
+		squad_nodes[i].position = Vector3(player_x + off.x, 0.0, off.y)
 
 	# Spawners
 	gate_timer -= dt
