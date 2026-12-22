@@ -587,7 +587,7 @@ func _process(delta: float) -> void:
 	distance += TRACK_SPEED * dt
 
 	# Scroll highway shader & skyline
-	var hmat := highway.mesh.surface_get_material(0) as ShaderMaterial
+	var hmat := highway.mesh.material as ShaderMaterial
 	if hmat:
 		hmat.set_shader_parameter("scroll_dist", distance)
 

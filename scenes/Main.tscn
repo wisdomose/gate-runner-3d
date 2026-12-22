@@ -1,4 +1,4 @@
-[gd_scene load_steps=6 format=3 uid="uid://c7gate3dmain"]
+[gd_scene load_steps=8 format=3 uid="uid://c7gate3dmain"]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Shader" path="res://shaders/highway.gdshader" id="2_highway"]
@@ -21,12 +21,7 @@ ambient_light_source = 3
 ambient_light_sky_contribution = 0.7
 tonemap_mode = 3
 tonemap_exposure = 1.08
-glow_enabled = true
-glow_intensity = 0.85
-glow_strength = 1.15
-glow_bloom = 0.25
-glow_blend_mode = 1
-glow_hdr_threshold = 0.95
+glow_enabled = false
 fog_enabled = true
 fog_light_color = Color(0.14, 0.22, 0.38, 1)
 fog_density = 0.012
@@ -49,8 +44,7 @@ environment = SubResource("Environment_1")
 transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 14, 8)
 light_color = Color(1, 0.96, 0.9, 1)
 light_energy = 1.45
-shadow_enabled = true
-shadow_blur = 1.5
+shadow_enabled = false
 
 [node name="RimLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(-0.866025, 0.25, -0.433013, 0, 0.866025, 0.5, 0.5, 0.433013, -0.75, 0, 8, -12)

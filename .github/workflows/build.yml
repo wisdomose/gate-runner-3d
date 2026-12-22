@@ -57,6 +57,7 @@ jobs:
       - name: Export Android Debug APK
         run: |
           godot --headless --import --quit || true
+          godot --headless --check-only -s res://scripts/main.gd
           godot --headless --export-debug "Android" build/app-debug.apk
           ls -lh build/app-debug.apk
 
