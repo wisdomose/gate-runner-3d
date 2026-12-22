@@ -1,4 +1,4 @@
-name: Build Godot 4 Android APK
+name: Build & Verify Godot 4 Android APK
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  build-and-verify:
     runs-on: ubuntu-latest
 
     steps:
@@ -49,7 +49,6 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-          # Bump versionCode per CI run so APK updates cleanly in-place
           RUN_CODE=$((10 + GITHUB_RUN_NUMBER))
           sed -i "s|version/code=.*|version/code=${RUN_CODE}|g" export_presets.cfg
           sed -i "s|keystore/debug=.*|keystore/debug=\"${GITHUB_WORKSPACE}/android_keys/debug.keystore\"|g" export_presets.cfg
@@ -61,14 +60,60 @@ jobs:
           godot --headless --export-debug "Android" build/app-debug.apk
           ls -lh build/app-debug.apk
 
-      - name: Upload APK artifact
+      - name: Verify APK on Android Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: default
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -e
+            adb logcat -c
+            adb install -r build/app-debug.apk
+            adb shell monkey -p com.baremetal.gaterunner3d -c android.intent.category.LAUNCHER 1
+            sleep 6
+
+            # Verify process is alive
+            PID=$(adb shell pidof com.baremetal.gaterunner3d || true)
+            echo "App PID: ${PID}"
+            if [ -z "$PID" ]; then
+              echo "ERROR: App crashed on launch!"
+              adb logcat -d | tail -n 120
+              exit 1
+            fi
+
+            # Simulate touch-drag steering
+            adb shell input swipe 360 900 540 900 300
+            sleep 2
+            adb shell input swipe 540 900 180 900 300
+            sleep 2
+
+            # Capture emulator screenshot
+            adb exec-out screencap -p > build/emulator-screenshot.png
+            ls -lh build/emulator-screenshot.png
+
+            # Fail if Godot logged any script errors or fatal crashes
+            adb logcat -d > build/logcat.txt
+            if grep -E "SCRIPT ERROR|FATAL EXCEPTION|Parse Error" build/logcat.txt; then
+              echo "ERROR: Detected runtime/script errors in logcat!"
+              exit 1
+            fi
+            echo "Emulator verification PASSED!"
+
+      - name: Upload APK & Emulator Verification Artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gate-runner-3d-debug-apk
-          path: build/app-debug.apk
+          path: |
+            build/app-debug.apk
+            build/emulator-screenshot.png
+            build/logcat.txt
           retention-days: 3
 
-      - name: Publish direct APK to latest release
+      - name: Publish verified APK to latest release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -77,5 +122,5 @@ jobs:
           else
             gh release create latest build/app-debug.apk \
               --title "Gate Runner 3D (Latest Build)" \
-              --notes "Auto-built Godot 4.3 APK from the latest push to main."
+              --notes "Auto-built and emulator-verified Godot 4.3 APK from main."
           fi

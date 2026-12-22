@@ -310,8 +310,8 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag and dragging and not game_over:
 		var vw := get_viewport().get_visible_rect().size.x
 		if vw > 0:
-			var dx := (event.position.x - last_touch_x) / vw
-			target_x = clamp(target_x + dx * (TRACK_HALF_WIDTH * 2.4), -TRACK_HALF_WIDTH + 0.75, TRACK_HALF_WIDTH - 0.75)
+			var dx: float = (event.position.x - last_touch_x) / vw
+			target_x = clampf(target_x + dx * (TRACK_HALF_WIDTH * 2.4), -TRACK_HALF_WIDTH + 0.75, TRACK_HALF_WIDTH - 0.75)
 			last_touch_x = event.position.x
 
 func _squad_offset(idx: int) -> Vector2:
@@ -373,7 +373,7 @@ func _spawn_gate_pair() -> void:
 	next_pair_id += 1
 	var left_good := randi() % 2 == 0
 	for side in [-1, 1]:
-		var is_good := (side < 0 and left_good) or (side > 0 and not left_good) or (randi() % 4 == 0)
+		var is_good: bool = (side < 0 and left_good) or (side > 0 and not left_good) or (randi() % 4 == 0)
 		var op: GateOp
 		var val := 1
 		if is_good:
@@ -443,7 +443,7 @@ func _spawn_enemy_wave() -> void:
 	var center_x := randf_range(-1.8, 1.8)
 	for i in range(count):
 		var root := Node3D.new()
-		var ex := center_x if is_boss else clamp(center_x + randf_range(-1.9, 1.9), -TRACK_HALF_WIDTH + 0.6, TRACK_HALF_WIDTH - 0.6)
+		var ex: float = center_x if is_boss else clampf(center_x + randf_range(-1.9, 1.9), -TRACK_HALF_WIDTH + 0.6, TRACK_HALF_WIDTH - 0.6)
 		var ez := -62.0 if is_boss else -56.0 - randf_range(0.0, 6.5)
 		var sc := 2.0 if is_boss else 1.0
 		root.position = Vector3(ex, 0, ez)
