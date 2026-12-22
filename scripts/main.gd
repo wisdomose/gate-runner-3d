@@ -322,9 +322,9 @@ func _input(event: InputEvent) -> void:
 func _squad_offset(idx: int) -> Vector2:
 	if idx == 0:
 		return Vector2.ZERO
-	var r := 0.44 * sqrt(float(idx))
+	var r := 0.34 * sqrt(float(idx))
 	var theta := float(idx) * 2.39996323
-	return Vector2(cos(theta) * r, sin(theta) * r * 0.85)
+	return Vector2(cos(theta) * r, sin(theta) * r * 0.80)
 
 func _play_loop_anim(node: Node, preferred: String) -> void:
 	var ap := node.find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -346,8 +346,7 @@ func _create_trooper_node() -> Node3D:
 	var n := Node3D.new()
 	if soldier_scene:
 		var model := soldier_scene.instantiate() as Node3D
-		model.scale = Vector3.ONE * 0.72
-		model.rotation_degrees.y = 180.0
+		model.scale = Vector3.ONE * 0.68
 		n.add_child(model)
 		_play_loop_anim(model, "Run")
 	else:
@@ -359,7 +358,7 @@ func _create_trooper_node() -> Node3D:
 	return n
 
 func _sync_squad_visuals() -> void:
-	var target_vis := mini(squad_count, 25)
+	var target_vis := mini(squad_count, 60)
 	while squad_nodes.size() < target_vis:
 		var n := _create_trooper_node()
 		world_root.add_child(n)
