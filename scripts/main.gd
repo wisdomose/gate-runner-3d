@@ -358,7 +358,7 @@ func _create_trooper_node() -> Node3D:
 	return n
 
 func _sync_squad_visuals() -> void:
-	var target_vis := mini(squad_count, 60)
+	var target_vis := squad_count
 	while squad_nodes.size() < target_vis:
 		var n := _create_trooper_node()
 		world_root.add_child(n)
@@ -539,7 +539,7 @@ func _apply_gate(op: GateOp, val: int) -> void:
 		GateOp.DIV_SQUAD: squad_count = maxi(0, squad_count / maxi(1, val))
 		GateOp.FIRE_RATE: fire_rate = minf(16.0, fire_rate + 1.25)
 		GateOp.DAMAGE: bullet_damage += 2.0
-	squad_count = clampi(squad_count, 0, 250)
+	squad_count = maxi(0, squad_count)
 	if squad_count <= 0:
 		game_over = true
 		game_over_panel.visible = true
