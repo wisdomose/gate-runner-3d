@@ -1,15 +1,17 @@
 [gd_scene load_steps=8 format=3 uid="uid://c7gate3dmain"]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
-[ext_resource type="Shader" path="res://shaders/highway.gdshader" id="2_highway"]
+[ext_resource type="Shader" path="res://shaders/desert_ground.gdshader" id="2_ground"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_1"]
-sky_top_color = Color(0.03, 0.05, 0.14, 1)
-sky_horizon_color = Color(0.18, 0.28, 0.48, 1)
-ground_bottom_color = Color(0.03, 0.04, 0.08, 1)
-ground_horizon_color = Color(0.14, 0.22, 0.38, 1)
-sun_angle_max = 18.0
-sun_curve = 0.08
+sky_top_color = Color(0.24, 0.44, 0.68, 1)
+sky_horizon_color = Color(0.95, 0.72, 0.44, 1)
+sky_curve = 0.22
+ground_bottom_color = Color(0.28, 0.16, 0.09, 1)
+ground_horizon_color = Color(0.86, 0.58, 0.34, 1)
+sun_angle_max = 16.0
+sun_curve = 0.06
+energy_multiplier = 1.15
 
 [sub_resource type="Sky" id="Sky_1"]
 sky_material = SubResource("ProceduralSkyMaterial_1")
@@ -18,21 +20,32 @@ sky_material = SubResource("ProceduralSkyMaterial_1")
 background_mode = 2
 sky = SubResource("Sky_1")
 ambient_light_source = 3
-ambient_light_sky_contribution = 0.7
+ambient_light_color = Color(0.85, 0.66, 0.48, 1)
+ambient_light_sky_contribution = 0.65
+ambient_light_energy = 0.9
 tonemap_mode = 3
-tonemap_exposure = 1.08
-glow_enabled = false
+tonemap_exposure = 1.05
+tonemap_white = 4.5
+glow_enabled = true
+glow_intensity = 0.85
+glow_bloom = 0.28
+glow_hdr_threshold = 0.92
+glow_hdr_luminance_cap = 8.0
 fog_enabled = true
-fog_light_color = Color(0.14, 0.22, 0.38, 1)
-fog_density = 0.012
+fog_mode = 0
+fog_light_color = Color(0.92, 0.66, 0.40, 1)
+fog_light_energy = 1.15
+fog_sun_scatter = 0.85
+fog_density = 0.0145
+fog_sky_affect = 0.52
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_highway"]
-shader = ExtResource("2_highway")
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ground"]
+shader = ExtResource("2_ground")
 shader_parameter/scroll_dist = 0.0
 
-[sub_resource type="PlaneMesh" id="PlaneMesh_highway"]
-material = SubResource("ShaderMaterial_highway")
-size = Vector2(8.6, 130)
+[sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
+material = SubResource("ShaderMaterial_ground")
+size = Vector2(56, 150)
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -41,24 +54,26 @@ script = ExtResource("1_main")
 environment = SubResource("Environment_1")
 
 [node name="SunLight" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 14, 8)
-light_color = Color(1, 0.96, 0.9, 1)
-light_energy = 1.45
-shadow_enabled = false
-
-[node name="RimLight" type="DirectionalLight3D" parent="."]
-transform = Transform3D(-0.866025, 0.25, -0.433013, 0, 0.866025, 0.5, 0.5, 0.433013, -0.75, 0, 8, -12)
-light_color = Color(0.35, 0.72, 1, 1)
-light_energy = 0.65
+transform = Transform3D(0.965926, 0.088521, -0.243210, 0, 0.939693, 0.342020, 0.258819, -0.330366, 0.907673, 0, 18, -40)
+light_color = Color(1, 0.86, 0.64, 1)
+light_energy = 1.65
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.2
+shadow_opacity = 0.78
+shadow_blur = 1.6
+directional_shadow_mode = 0
+directional_shadow_max_distance = 54.0
 
 [node name="Camera3D" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.927184, 0.374607, 0, -0.374607, 0.927184, 0, 7.8, 9.6)
+transform = Transform3D(1, 0, 0, 0, 0.927184, 0.374607, 0, -0.374607, 0.927184, 0, 7.2, 9.2)
 fov = 52.0
-far = 140.0
+far = 155.0
+cull_mask = 1048575
 
-[node name="Highway" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -45)
-mesh = SubResource("PlaneMesh_highway")
+[node name="DesertGround" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -52)
+mesh = SubResource("PlaneMesh_ground")
 cast_shadow = 0
 
 [node name="WorldRoot" type="Node3D" parent="."]

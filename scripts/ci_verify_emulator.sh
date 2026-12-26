@@ -25,10 +25,10 @@ sleep 2
 adb exec-out screencap -p > build/emulator-screenshot.png
 ls -lh build/emulator-screenshot.png
 
-# Save logcat and check for Godot script errors or fatal crashes
+# Save logcat and check for Godot script/shader errors or fatal crashes
 adb logcat -d > build/logcat.txt
-if grep -E "SCRIPT ERROR|FATAL EXCEPTION|Parse Error" build/logcat.txt; then
-  echo "ERROR: Detected runtime/script errors in logcat!"
+if grep -E "SCRIPT ERROR|FATAL EXCEPTION|Parse Error|Shader compilation failed" build/logcat.txt; then
+  echo "ERROR: Detected runtime/script/shader errors in logcat!"
   exit 1
 fi
 
